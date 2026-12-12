@@ -1261,7 +1261,17 @@ public final class BuildService extends Service {
         File root = companionRoot(pack, dumpWork(r, pack));
         log("companion " + r.companionPackage + " for " + r.titleId + " into " + root);
         progress("companion", percent.at(BuildPercent.COMPANION, 0, SystemClock.elapsedRealtime()), "Looking up the dual-screen companion");
-        Companions.Item item = Companions.find(Companions.fetch(), r.titleId);
+        List<Companions.Item> catalog;
+        try { catalog = Companions.fetch(); }
+        catch (IOException e) {
+            if (cancelled) throw e;
+            // PEANUTS (#2812): no list (no internet, GitHub busy), but the companion is installed: the build is whole, only a newer version was not looked for
+            String there = Companions.installedOr(root, r.companionPackage, e);
+            log("companion: " + Companions.label(r.companionPackage, there) + " installed already; not checked for a newer version: " + String.valueOf(e.getMessage()).replace('\n', ' '));
+            progress("companion", percent.finish(BuildPercent.COMPANION, SystemClock.elapsedRealtime()), name + "'s dual-screen companion is installed already, version " + there + " (not checked for a newer one)");
+            return;
+        }
+        Companions.Item item = Companions.find(catalog, r.titleId);
         if (item == null) throw new BuildListener.Failure("No dual-screen companion is available for " + name + " now. The game is ready to play without one.", BuildListener.OTHER);
         String have = Companions.installedVersion(root, item.packageName);
         if (have != null && Companions.compareVersions(have, item.version) >= 0) { log("companion: " + Companions.label(item.packageName, have) + " installed already"); progress("companion", percent.finish(BuildPercent.COMPANION, SystemClock.elapsedRealtime()), name + "'s dual-screen companion is installed already, version " + have); return; }

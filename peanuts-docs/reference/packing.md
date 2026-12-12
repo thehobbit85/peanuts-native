@@ -601,6 +601,14 @@
 - **Check:** on an emulator with the fake pack engine, Stop 1 to 3 s into a build: before, the two errors, `running` and the restart that built again; after, the queue `stopped`, the history "stopped, cancelled", and nothing builds after a restart. Pause and Resume and a build that ends ready write both files. `BuildQueueJvmTest`/`BuildHistoryJvmTest` `interrupted()`, `peanuts/tests/test_build_queue.py` `test_written_after_a_stop`. Not run on a device.
 - **Found on:** the 0.1.11 test build on an AYN Thor (Tomodachi Life, Stop and Pause in the shader step); the same code is in 0.1.10. Applies to every game.
 
+### A finished build ends as failed because the list of companions could not be loaded (Android)
+
+- **Symptom:** a game's build ends with "Installing the dual-screen companion stopped. <game> is ready to play without it. Tap Retry to try the companion again.", and the build log with `[end] failed (other)` and `java.net.UnknownHostException: Unable to resolve host "api.github.com"`, although the pack is done and the companion is installed from an earlier build. A batch of builds that runs on without internet ends every game that has a companion this way (GitHub issue #2812).
+- **Cause:** the companion step (`BuildService.stepCompanion`) loaded the list of companions from GitHub before it looked at what is installed. The list is needed to install a companion or to find a newer version, not to keep the one that is there, but without it the step, and with it the build, stopped.
+- **Fix:** when the list cannot be loaded and the chosen companion is installed where the game looks for it, the step ends as done with that version (`Companions.installedOr`). The build log and the card say it was not checked for a newer one. Without an installed companion the build stops with the same words as before.
+- **Check:** `peanuts/tests/test_companion_offline.py` (the real `Companions.java` with a catalog that has no network: an installed companion gives its version, an absent one the list's own error; the step's wiring). Not run on a device.
+- **Found on:** The Legend of Zelda: Tears of the Kingdom and Pokémon Brilliant Diamond in a queue of builds on 0.2.0 (GitHub issue #2812). Applies to every game with a dual-screen companion.
+
 ### DLC and update files beside a dump folder were left out without a word (Android)
 
 - **Symptom:** a game whose base is a dump folder, with its DLC (or an update) as `.nsp` files of their own, plays without the DLC: the run log says `DLC files: none; the pack names no DLC` and `aoc: reporting 0 add-on contents`, although the game's page lists the DLC files and the build log names them (`dlc: ... holds dlc <DLC title ID>`). Building again changes nothing (GitHub issue #2494).

@@ -1244,6 +1244,10 @@ One line per symptom in the [subsystem references](../reference/): what you see 
 - Android's low-memory killer terminates the `:pack` process during `shader_split.py` on 8 GB devices when splitting large titles, both on fresh runs and when resuming from `DM_SPLIT_RESUME`. → [Build-time OOM during shader_split.py on large titles (Android)](../reference/shaders.md#build-time-oom-during-shader_splitpy-on-large-titles-android)
 - a build stops at "Finding the shaders" with "Android closed the build 3 times" or "its process ended (it crashed)", and each restart in `split.log` reads `the build process ended (crash_native, status 6, …); resuming with the same workers`. The logcat has `Fatal signal 6 (SIGABRT)` in the `:pack` process (thread `nxpack-job`) and `Abort message: 'Scudo ERROR: internal map failure (error desc=Out of memory)'`, or on older Scudo `(NO MEMORY) requesting 4KB`. Or the step fails with `the worker (pid …) ended with exit code -9 instead of answering`, and Retry runs as many workers as before. → [Out-of-memory aborts of the packer kept its workers (Android)](../reference/shaders.md#out-of-memory-aborts-of-the-packer-kept-its-workers-android)
 
+## Cheats on a Switch
+
+- a cheat or mod file with only `{Name}` codes does nothing. The run log says `Cheats: no cheat file for build <build ID>`, although Mods & Cheats shows the file and "Always on: <Name>" (GitHub issue #2813). → [A cheat file that holds only master codes was not loaded (Android)](../reference/cheats.md#a-cheat-file-that-holds-only-master-codes-was-not-loaded-android)
+
 ## Game state
 
 - "stuck" at a screen with one draw per frame. → [Most draws are in command buffers replayed later](../reference/game-state.md#most-draws-are-in-command-buffers-replayed-later)

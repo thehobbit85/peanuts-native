@@ -118,6 +118,25 @@ class Verdict(unittest.TestCase):
         self.assertEqual((status, known), ('PASS', ['the game ended before the route did']))
         self.assertEqual(ds.judge([self.ok], [dict(self.ok, reached=False)], self.route)[0], 'NEW-FAIL')
 
+    def test_no_baseline_run_started(self):
+        """GitHub issue #2379: Play answered not_started in every run of both sides, and the verdict was PASS with "known (the baseline too)\""""
+        refused = {'exit': None, 'ticks': [], 'error': 'play refused: not_started Play did not start the game and showed no dialog.'}
+        late = {'exit': 'nostart', 'ticks': [], 'error': 'no game start in 5 min'}
+        unsafe = {'exit': 'stopped', 'ticks': [], 'error': 'the app did not take the save copy from env-<id>.txt (a Play build?): stopped before the game started'}
+        for r in (refused, late, unsafe):
+            for cand in ([r, r], [self.ok, self.ok]):   # a candidate that plays has nothing to be compared with either
+                status, why, known, d = ds.judge([r, r], cand, self.route)
+                self.assertEqual((status, known, d), ('ERROR', [], {}), r)
+                self.assertIn('no baseline run started the game', why[0]); self.assertIn(r['error'], why[0])
+        self.assertEqual(ds.judge([self.ok, self.ok], [refused, refused], self.route)[0], 'NEW-FAIL', 'only the candidate does not start')
+        self.assertEqual(ds.judge([refused, self.ok], [self.ok, self.ok], self.route)[0], 'PASS', 'one baseline run is enough to compare with')
+        crash = dict(self.ok, exit='died', error='the game ended before its host started')
+        self.assertEqual(ds.judge([crash], [crash], self.route)[0], 'PASS', 'a game that ends at its start in both is a known failure, as before')
+        rep = {'device': {}, 'baseline': {'apk': 'a.apk'}, 'candidate': {'apk': 'b.apk'}, 'order': 'ABBA', 'secs': 110,
+               'games': {'0100152000022000': {'name': 'Game', 'route': self.route, 'status': 'ERROR', 'runs': [dict(refused, side='baseline'), dict(refused, side='candidate')],
+                                              'reasons': [], 'known': [], 'diff': {}}}}
+        self.assertIn('| Game (0100152000022000) | ERROR | 0/1 → 0/1 |', ds.tested_on(rep))
+
     def test_regression(self):
         status, why, _, d = ds.judge([self.ok, self.ok], [dict(self.ok, fps=52.0, red={'a #': 1, 'b #': 4})], self.route)
         self.assertEqual(status, 'REGRESSION')

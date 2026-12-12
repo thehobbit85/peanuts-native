@@ -27,7 +27,7 @@
 # times (the replay's "timing up to frame N" lines inside the window: the median p50 and p95), [RED] lines (normalized as regress.py does), [gate] lines and the
 # shaders not in the shader library. A game is NEW-FAIL (a crash, hang or missed reach only the candidate has), REGRESSION ([RED] kinds every candidate run prints and no baseline run does, fps lower or p95 frame
 # time higher beyond the tolerance or twice the baseline's own spread, twice the missing shaders), CHANGED (other [gate] lines or other numbers within the
-# tolerances), PASS, or ERROR (the runner could not check it). With the same APK as baseline and candidate the report gives the device's own spread.
+# tolerances), PASS, or ERROR (the runner could not check it: also when no baseline run started the game). With the same APK as baseline and candidate the report gives the device's own spread.
 #
 # Output in --out (default ./device-smoke/<date-time>): report.json, report.md (its "Tested on:" block goes into a pull request body as the regress guardrail's
 # list of games), and per run its log, screenshots, last-exit.txt and the save as the run left it (save/, a later route can start from it),
@@ -459,7 +459,16 @@ def failures(run, route):
     return f
 
 
+def started(run):
+    """Whether the run says something about the game: it played, or died (also before its host started). Not one Play refused (no exit), whose start never came
+    (nostart), or that the runner stopped before the game (stopped, with an error)"""
+    return run.get('exit') == 'died' or run.get('exit') == 'stopped' and not run.get('error')
+
+
 def judge(base, cand, route):
+    if not any(map(started, base)):   # nothing to compare with (#2379): the same refusal on both sides read as a known failure, and the verdict as PASS
+        why = next((r['error'] for r in base if r.get('error')), 'no run')
+        return 'ERROR', [f'no baseline run started the game, so there is nothing to compare: {why}'], [], {}
     lv = {'NEW-FAIL': [], 'REGRESSION': [], 'CHANGED': []}
     kinds = lambda runs: {re.sub(r' \(.*\)$', '', x) for r in runs for x in failures(r, route)}
     bf, known = kinds(base), []
@@ -617,7 +626,8 @@ def cmd_rejudge(a):
         if base and cand: g['status'], g['reasons'], g['known'], g['diff'] = judge(base, cand, route)
     write_report(rep, out)
     print((out / 'report.md').read_text(encoding='utf-8'))
-    return 1 if {g['status'] for g in rep['games'].values()} & {'NEW-FAIL', 'REGRESSION'} else 0
+    worst = {g['status'] for g in rep['games'].values()}
+    return 1 if worst & {'NEW-FAIL', 'REGRESSION'} else 2 if 'ERROR' in worst else 0   # as cmd_run
 
 
 def cmd_routes(a):

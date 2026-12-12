@@ -23,6 +23,7 @@ public final class CompressedTest {
             case "pct": System.out.println(Compressed.percent(a[1], Long.parseLong(a[2]), Long.parseLong(a[3]), Long.parseLong(a[4]), Long.parseLong(a[5]), Integer.parseInt(a[6]))); break;
             case "fail": { String f = Compressed.failure(a[1], a[2], a[3].equals("1")); System.out.println(f == null ? "null" : f); break; }
             case "keys": { String f = Compressed.keys(a[1], a[2], a[3].equals("1")); System.out.println(f == null ? "null" : f); break; }
+            case "update": { String f = Compressed.notItsUpdate(a[1], a[2], a[3].equals("1")); System.out.println(f == null ? "null" : f); break; }
             case "unpack": System.out.println("[" + SpaceEstimate.unpackSentence(Long.parseLong(a[1])) + "]"); break;
             default: throw new IllegalArgumentException(a[0]);
         }
@@ -157,6 +158,17 @@ class Logic(unittest.TestCase):
         for words in (damaged, keys):   # UI-RULES: no separator glyphs, no dashes, no exclamation marks
             self.assertFalse(re.search(r'[·•—–!]| - ', words), words)
 
+    def test_another_titles_update_in_a_players_words(self):   # the picked update is not this game's (nximport.c, issue #2816)
+        said = self.java('update', "the update v262144 that was picked is not in the game's files", 'DRAGON QUEST XI S', 1)
+        self.assertTrue(said.startswith('The update picked for DRAGON QUEST XI S is not an update of this game, so DRAGON QUEST XI S was not imported. Nothing was changed.'), said)
+        self.assertIn("pick this game's own update, or No update, then build again.", said)
+        self.assertNotIn('Retry', said, 'the same file stops the same way')
+        self.assertNotIn('Nothing was changed', self.java('update', "the update v1 that was picked is not in the game's files", '', 0))
+        for msg in ("nothing for 01006C300E9F0000 in the inputs (no base, update or add-on with that application id)", 'Game.nsp: abc.nca lies outside its file (1 + 2 > 2): the file is cut off'):
+            self.assertEqual(self.java('update', msg, 'Kart', 1), 'null', msg)
+        for check in ('fail', 'keys'):
+            self.assertEqual(self.java(check, "the update v262144 that was picked is not in the game's files", 'Kart', 1), 'null', 'no other card takes it first')
+
     def test_unpack_sentence(self):
         self.assertEqual(self.java('unpack', 0), '[]')
         self.assertEqual(self.java('unpack', 15 * GB), '[ About 15.0 GB of it only while the compressed game is unpacked.]')
@@ -184,6 +196,10 @@ class Wiring(unittest.TestCase):
         self.assertIn('Compressed.percent(step, done, total, unpackBytes + checkBytes, nupBytes, 1001)', svc)
         self.assertIn('BuildListener.FILE_DAMAGED', svc)
         self.assertIn('String missingKey = Compressed.keys(why, name, !deleted);', svc)
+        self.assertIn('String otherUpdate = Compressed.notItsUpdate(why, name, !deleted);', svc)
+        self.assertLess(svc.index('Compressed.notItsUpdate('), svc.index('throw new IOException("The import stopped."'), 'before the card that only says Retry')
+        c = (REPO / 'dm/peanuts/import/nximport.c').read_text(encoding='utf-8')
+        self.assertIn('that was picked is not in the game\'s files"', c, "the importer's words that notItsUpdate looks for")
         self.assertIn('deleteUnpacked(tmp);', svc)
         lib = self.read('ui/Library.java')
         self.assertIn('case BuildListener.FILE_DAMAGED:', lib)

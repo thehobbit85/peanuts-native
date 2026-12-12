@@ -1113,6 +1113,8 @@ public final class BuildService extends Service {
                 if (damaged != null) throw new BuildListener.Failure(damaged + (deleted ? kept : ""), BuildListener.FILE_DAMAGED);
                 String missingKey = Compressed.keys(why, name, !deleted);
                 if (missingKey != null) throw new BuildListener.Failure(missingKey + (deleted ? kept : ""), BuildListener.OTHER);
+                String otherUpdate = Compressed.notItsUpdate(why, name, !deleted);
+                if (otherUpdate != null) throw new BuildListener.Failure(otherUpdate + (deleted ? kept : ""), BuildListener.OTHER);
                 throw new IOException("The import stopped." + (again ? kept : "") + " " + Prepare.RETRY_SHARE);
             }
             // A pack made from the file this import replaces (Import again, or inputs newer than the .nup) was made from other game files: marked before the

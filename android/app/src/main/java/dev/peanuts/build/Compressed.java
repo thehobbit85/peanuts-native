@@ -124,6 +124,18 @@ public final class Compressed {
                 + " then tap Retry.";
     }
 
+    /**
+     * The importer's "the update v262144 that was picked is not in the game's files" in a player's words, or null when it is another message (GitHub issue #2816).
+     * No Retry mends it: the picked file holds another title's update (another region's), or was replaced since it was picked
+     */
+    public static String notItsUpdate(String message, String name, boolean unchanged) {
+        if (message == null || !message.contains("that was picked is not in the game's files")) return null;
+        String game = name == null || name.isEmpty() ? "the game" : name;
+        return "The update picked for " + game + " is not an update of this game, so " + game + " was not imported." + (unchanged ? " Nothing was changed." : "")
+                + " Its file may hold the update of another region or edition, which has another title ID, or it was replaced since. On the game's page, tap Update and pick"
+                + " this game's own update, or No update, then build again.";
+    }
+
     /** The file an importer message names first (its messages start "<file name>: " or "<file name> is"), else "The compressed game file" */
     static String fileIn(String message) { return fileIn(message, "The compressed game file"); }
 

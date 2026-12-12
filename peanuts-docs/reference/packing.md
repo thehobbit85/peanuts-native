@@ -593,6 +593,14 @@
 - **Check:** `dm/tools/tests/test_android_rewrite_beside.py`: `11gb_4_workers` is false, and the wiring test checks `besideFailed`. Not run on a device: no dump of the game here, and the memory kill was not reproduced with another game.
 - **Found on:** DRAGON BALL: Sparking! ZERO on 0.1.10, from a second player's split.log and rewrite.log (an 11 GB phone). Applies to every game on a phone of 10 to 14 GB.
 
+### Another region's update is taken as the game's, and the import stops (Android)
+
+- **Symptom:** the card says "The import stopped. Tap Retry. If it stops again, share the build log with a bug report.", at once and at every Retry. The build log has `update: <file> holds update <update title ID> v<version>` with a title ID that does not belong to the game, then `import: the importer returned -1: the update v<version> that was picked is not in the game's files` (GitHub issue #2816).
+- **Cause:** one game can have a title ID for each region or edition, and an update is for one of them. `GameSheet.picked` read a file picked as the update, but took any update it held as this game's. The importer takes in only updates with the game's application ID, so it found none of the version that was picked. The card did not name the reason.
+- **Fix:** a file whose updates are all for other titles is not taken. The page says which title it is for, and the choice before it stays (`FileChoice.otherGames`). A file that could not be read is taken as before. A build that already has such a choice stops with a card that says the update is not this game's and where to pick another (`Compressed.notItsUpdate`).
+- **Check:** `FileChoiceJvmTest` and `peanuts/tests/test_file_choice.py` (`test_a_picked_update_of_another_title`), `peanuts/tests/test_compressed.py` (`test_another_titles_update_in_a_players_words`). Not run on a device. A DLC file of another title is still taken and left out by the import without a word (open).
+- **Found on:** DRAGON QUEST XI S (01006C300E9F0000) with the update of 010054A0085CA000, app 0.2.0 (GitHub issue #2816). Applies to every game.
+
 ### A stopped build started again by itself when the app was opened (Android)
 
 - **Symptom:** after **Stop** (the build card, the Builds page or the notification's Cancel), the build log has "queue: its file could not be written (java.nio.channels.ClosedByInterruptException)" and "history: its file could not be written". `build-queue.tsv` keeps the game as `running`, the history has only an empty `build-history.tsv.part`, and when the app is swiped away and opened again the log says "queue: going on with 1 waiting game(s)" and the stopped game builds again. The history never shows "Stopped by you".

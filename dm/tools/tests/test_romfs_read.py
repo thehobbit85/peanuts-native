@@ -115,6 +115,15 @@ class ReadsBySlices(unittest.TestCase):
         with self.assertRaises(ValueError): d[0:10:2]
         with d as same: self.assertIs(same, d)
 
+    def test_find_equals_the_bytes_find(self):   # (#2109) also across the edge of the chunks it reads
+        import io
+        data = bytearray(3 << 20); edge = 1 << 20
+        for at in (5, edge - 3, 2 * edge + 100, len(data) - 8): data[at:at + 8] = b'IDRK0000'
+        data = bytes(data); d = romfs._Reads(io.BytesIO(data))
+        for a, b in ((0, None), (6, None), (edge - 3, None), (edge - 2, None), (2 * edge + 101, None), (len(data) - 7, None), (len(data) + 9, None), (0, 12), (0, 13), (-8, None), (6, edge + 4), (6, edge + 5)):
+            self.assertEqual(d.find(b'IDRK0000', a, b), data.find(b'IDRK0000', a, b), (a, b))
+        self.assertEqual(d.find(b'absent'), -1)
+
     def test_a_short_read_is_an_error(self):   # a file that ends before its length: no short slice taken for data
         import io
         class Short(io.BytesIO):

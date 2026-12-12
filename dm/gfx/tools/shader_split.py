@@ -861,11 +861,13 @@ def idrk_entries(d):
     → (start of the stored data, its end, flags, its inflated length) for each entry"""
     o = 0
     while o + 0x30 <= len(d):
-        if d[o:o + 8] != IDRK:
+        h = d[o:o + 0x30]   # a slice: d may be a file read with slices (romfs.mmap.whole, #2109)
+        if h[:8] != IDRK:
             o = d.find(IDRK, o)
             if o < 0: return
-        esz, csz = struct.unpack_from('<QQ', d, o + 8)
-        yield o + esz - csz, o + esz, struct.unpack_from('<I', d, o + 0x2c)[0], struct.unpack_from('<Q', d, o + 0x18)[0]
+            h = d[o:o + 0x30]
+        esz, csz = struct.unpack_from('<QQ', h, 8)
+        yield o + esz - csz, o + esz, struct.unpack_from('<I', h, 0x2c)[0], struct.unpack_from('<Q', h, 0x18)[0]
         o += esz
 
 def idrk_data(d, a, b, flags, head=None, sink=None):
@@ -879,8 +881,8 @@ def idrk_data(d, a, b, flags, head=None, sink=None):
     if not flags & 0x500000: return d[a:min(b, a + head) if head else b]
     out = []
     while a + 4 <= b:
-        if new: cs = struct.unpack_from('<H', d, a)[0]; a += 10
-        else: cs = struct.unpack_from('<I', d, a)[0]; a += 4
+        if new: cs = struct.unpack('<H', d[a:a + 2])[0]; a += 10
+        else: cs = struct.unpack('<I', d[a:a + 4])[0]; a += 4
         if not cs: break
         if lz4b:
             import lz4.block
@@ -904,7 +906,7 @@ def idrk_shaders(path, label, out, only=None):
     # PEANUTS: on-device split support (see file header) — only= above
     from romfs import mmap
     import tempfile
-    with open(path, 'rb') as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as d:
+    with open(path, 'rb') as f, mmap.whole(f) as d:   # PEANUTS (#2109): slices and find only, read as asked from a direct NSP or XCI (romfs.mmap.whole)
         at = InFile(label, len(d))
         for a, b, flags, n in idrk_entries(d):
             at.now(a)
@@ -1158,7 +1160,7 @@ def sdf_shaders(d, label):
 def kpka_shaders(path, rel, ents, out):
     from romfs import mmap
     blocks = kpka_blocks(path)
-    with open(path, 'rb') as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as d:
+    with open(path, 'rb') as f, mmap.whole(f) as d:   # PEANUTS (#2109): slices only, read as asked from a direct NSP or XCI (romfs.mmap.whole)
         for e in ents:
             if e[3] < 0x10: continue
             head = kpka_data(d, e, 4, blocks)
@@ -2759,13 +2761,13 @@ def fb_u(fmt, d, at):
     """struct.unpack_from(fmt, d, at)[0], or FbOutside when the bytes are not inside d"""
     n = struct.calcsize(fmt)
     if not 0 <= at <= len(d) - n: raise FbOutside(at, n, len(d))
-    return struct.unpack_from(fmt, d, at)[0]
+    return struct.unpack(fmt, d[at:at + n])[0]   # a slice, not unpack_from: d may be a file read with slices (romfs.mmap.whole, #2109)
 
 def fb_array(fmt, d, st, n):
     """n values of one struct format from st, or FbOutside when they are not inside d"""
     w = struct.calcsize(fmt)
     if not (0 <= st and 0 <= n and w * n <= len(d) - st): raise FbOutside(st, w * n, len(d))
-    return struct.unpack_from(f'<{n}{fmt[-1]}', d, st)
+    return struct.unpack(f'<{n}{fmt[-1]}', d[st:st + w * n])   # a slice, as in fb_u
 
 def damaged(where, e):
     """The split's end for an index that points outside its own file: a damaged or incomplete game file, which a retry cannot mend (PrepareText.toolStopped)"""
@@ -2819,7 +2821,7 @@ def trpfs_jobs(files, parts=64, targeted=False):   # PEANUTS: select Trinity pac
             pack_of = {h: fb_u('<Q', fd, fb_field(fd, t, 0)) if fb_field(fd, t, 0) is not None else 0 for h, t in zip(hashes, fb_refs(fd, fr, 2))}
             sizes = [fb_u('<Q', fd, fb_field(fd, t, 0)) for t in fb_refs(fd, fr, 3)]
         except FbOutside as e: damaged(f'/{r[:-1]}d', e)
-        with open(p, 'rb') as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as d:
+        with open(p, 'rb') as f, mmap.whole(f) as d:   # PEANUTS (#2109): slices only (fb_u too), read as asked from a direct NSP or XCI (romfs.mmap.whole)
             try:   # PEANUTS: the same for the packs' table at the end of the file
                 sr = fb_root(d, fb_u('<Q', d, 8)); st, n = fb_vec(d, sr, 1)
                 packs = []
@@ -2876,7 +2878,7 @@ def frostbite_shaders(path, rel, ents, out):
     """A range of one cas file's CompiledBytecode resources (frostbite_jobs), each decoded with the game's Oodle and read as one shader (frostbite.nvn_shader). Labels: /<cas>#<resource name>"""
     import frostbite
     from romfs import mmap
-    with open(path, 'rb') as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as d:
+    with open(path, 'rb') as f, mmap.whole(f) as d:   # PEANUTS (#2109): slices only, read as asked from a direct NSP or XCI (romfs.mmap.whole)
         for off, stored, size, name in ents:
             label = f'/{rel}#{name}'
             sh = frostbite.nvn_shader(frostbite.read(d, off, stored, size, oodle))
@@ -2992,7 +2994,7 @@ def trinity_shaders(path, rel, packs, out):
     """A range of Trinity packs (trpfs_jobs). Pack table: 0 file hashes [u64], 1 files [{1 compression i8 (3 = Oodle; stored otherwise), 2 level u8, 3 length u64, 4 data [u8]}]; each file is scanned like a loose one"""
     from romfs import mmap
     first, lost = '', 0   # PEANUTS: a file the decoder refuses costs that file, not its whole range of packs (as ue_packages); → ('unreadable', the first reason, how many), or None
-    with open(path, 'rb') as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as d:
+    with open(path, 'rb') as f, mmap.whole(f) as d:   # PEANUTS (#2109): slices only (fb_u too), read as asked from a direct NSP or XCI (romfs.mmap.whole)
         for off, name in packs:
             pr = fb_root(d, off); hs = fb_vec(d, pr, 0)
             for k, t in enumerate(fb_refs(d, pr, 1)):

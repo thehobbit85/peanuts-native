@@ -124,17 +124,18 @@ def cas_path(romfs, cid, chunks):
 
 def manifest(d, off):
     """A bundle manifest at off in a cas file → (manifest length, [(ebx name, size)], [(res name, size, type)], [(chunk GUID, logical offset, logical size)])"""
-    hl = struct.unpack_from('>I', d, off)[0]; magic, tot, ne, nr, nc, so = struct.unpack_from('<6I', d, off + 4)
+    hl, magic, tot, ne, nr, nc, so = struct.unpack('>I', d[off:off + 4]) + struct.unpack('<6I', d[off + 4:off + 28])
     if magic != BUNDLE_MAGIC: raise ValueError(f'no bundle manifest at {off:#x} (magic {magic:#x})')
     if ne + nr + nc != tot: raise ValueError(f'bundle manifest at {off:#x}: {ne} + {nr} + {nc} items, not the {tot} it counts')
-    h = off + 4; p = h + 0x20 + 20 * tot
+    d = d[off:off + 4 + hl]   # PEANUTS (#2109): the manifest alone, offsets from its start: d may be a cas file read with slices (romfs.mmap.whole)
+    h = 4; p = h + 0x20 + 20 * tot
     ebx = [struct.unpack_from('<II', d, p + 8 * i) for i in range(ne)]; p += 8 * ne
     res = [struct.unpack_from('<II', d, p + 8 * i) for i in range(nr)]; p += 8 * nr
     types = struct.unpack_from(f'<{nr}I', d, p); p += 4 * nr + 24 * nr
     ch = [struct.unpack_from('<16sII', d, p + 24 * i) for i in range(nc)]
     def name(o):
         a = h + so + o; e = d.find(b'\0', a, h + hl)
-        if e < 0: raise ValueError(f'bundle manifest at {off:#x}: a name at {a - off:#x} runs past the manifest')
+        if e < 0: raise ValueError(f'bundle manifest at {off:#x}: a name at {a:#x} runs past the manifest')
         return bytes(d[a:e]).decode(errors='replace')
     return hl + 4, [(name(a), s) for a, s in ebx], [(name(a), s, t) for (a, s), t in zip(res, types)], [(g, lo, ls) for g, lo, ls in ch]
 
@@ -143,9 +144,9 @@ def resources(romfs, rtype):
     """Every res of type rtype (a name_hash) the bundles of every superbundle hold → {(cas path, offset, stored size): (size, name)}, each stored copy once. Data/ and Patch/ are read
     alike: a shader's key is its content, so a base copy the update replaced only adds a shader the game no longer uses"""
     chunks, maps, out = install_chunks(romfs), {}, {}
+    files = []   # PEANUTS (#2109): open as long as the maps: a direct NSP or XCI's file is read with slices, not copied whole for a map (romfs.mmap.whole)
     def view(p):
-        if p not in maps:
-            with open(p, 'rb') as f: maps[p] = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
+        if p not in maps: files.append(open(p, 'rb')); maps[p] = mmap.whole(files[-1])
         return maps[p]
     try:
         for t in tocs(romfs):
@@ -157,22 +158,24 @@ def resources(romfs, rtype):
                 for (nm, sz, ty), (c, o, s) in zip(res, ents[1 + len(ebx):]):
                     if ty == rtype: out[(cas_path(romfs, c, chunks), o, s)] = (sz, nm)
     finally:
-        for m in maps.values(): m.close()
+        for m in [*maps.values(), *files]: m.close()
     return out
 
 
 def read(d, off, stored, size, decode):
     """An item's data: its blocks at off (stored bytes in all) decoded; decode(compressed, size) is the game's Oodle"""
-    o, end, out = off, off + stored, bytearray()
+    d = d[off:off + stored]   # PEANUTS (#2109): the item alone, offsets from its start: d may be a cas file read with slices (romfs.mmap.whole)
+    if len(d) != stored: raise ValueError(f'item at {off:#x}: its {stored:#x} bytes run past the end of the file')
+    o, end, out = 0, stored, bytearray()
     while o < end:
-        if o + 8 > end: raise ValueError(f'a block header at {o:#x} runs past the item')
+        if o + 8 > end: raise ValueError(f'a block header at {off + o:#x} runs past the item')
         n, codec, cs = struct.unpack_from('>IBB', d, o)[0] & 0xffffff, d[o + 4], d[o + 5]
         c = (cs & 0xf) << 16 | struct.unpack_from('>H', d, o + 6)[0]
-        if cs & 0xf0 != 0x70 or o + 8 + c > end: raise ValueError(f'a damaged block at {o:#x} ({bytes(d[o:o + 8]).hex()})')
+        if cs & 0xf0 != 0x70 or o + 8 + c > end: raise ValueError(f'a damaged block at {off + o:#x} ({bytes(d[o:o + 8]).hex()})')
         blk = d[o + 8:o + 8 + c]
         if codec == 0: out += blk
         elif codec == 0x19: out += decode(bytes(blk), n)
-        else: raise ValueError(f'block at {o:#x}: codec {codec:#x} is not known')
+        else: raise ValueError(f'block at {off + o:#x}: codec {codec:#x} is not known')
         o += 8 + c
     if len(out) != size: raise ValueError(f'item at {off:#x}: {len(out):#x} bytes decoded, not {size:#x}')
     return bytes(out)

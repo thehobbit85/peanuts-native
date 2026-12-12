@@ -369,6 +369,13 @@ class _Reads:
         i = key + self.length if key < 0 else key
         if not 0 <= i < self.length: raise IndexError('index out of range')
         return self[i:i + 1][0]
+    def find(self, value, start=0, end=None):   # #2109: in chunks that overlap by len(value) - 1
+        a, b, _ = slice(start, end).indices(self.length); n, step = len(value), 1 << 20
+        while b - a >= n:
+            at = self[a:min(b, a + step)].find(value)
+            if at >= 0: return a + at
+            a += step - n + 1
+        return -1
     def size(self): return self.length
     def close(self): pass
     def __enter__(self): return self
